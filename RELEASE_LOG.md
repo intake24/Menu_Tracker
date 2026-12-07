@@ -3,6 +3,10 @@
 Newest first. One section per day; one line per food chain touched.
 Add an entry here whenever a scraper, the manifest or a shared helper changes.
 
+## 2026-12-07
+
+- Shared: every wave now writes `scraped_urls.csv` (chain id, name, URL, returned type, wave) into the collection folder, built from the URLs the scrapers actually fetched (`url_log.py`, hooked into `helpers.py` and `run_parallel.py`). It is zipped with the collection. Chain name comes from the script filename; per-item URLs collapse to `{id}`/`{slug}` templates.
+
 ## 2026-11-16
 
 Triage of the 2026-11-16 weekly run (74 of 78 scripts passed); the four failures were re-run into the same collection folder.

@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from url_log import write_csv
 from collection_archive import build_run_summary, create_archive, upload_archive
 from define_collection_wave import create_collection, resolve_collection
 from run_parallel import DEFAULT_MANIFEST, filter_for_resume, load_manifest, run_scripts_parallel
@@ -121,6 +122,7 @@ def main(argv=None):
         github_repository=args.github_repository,
         timeout_seconds=args.timeout or None,
     )
+    print(f"URL list: {write_csv(collection)}")
     failed = [result for result in results.values() if not result["ok"]]
     for result in failed:
         if result.get("evidence_bundle"):

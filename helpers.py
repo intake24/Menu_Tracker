@@ -29,9 +29,11 @@ from urllib3.exceptions import HTTPError as Urllib3Error
 
 
 import define_collection_wave as dcw
+import url_log
 import platform
 
 logger = logging.getLogger(__name__)
+url_log.install()
 
 
 def find_cached_chromedriver(chrome_version: int, search_roots=None):

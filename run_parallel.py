@@ -266,7 +266,7 @@ def run_scripts_parallel(
                     cwd=str(cwd),
                     text=True,
                     capture_output=True,
-                    env=env,
+                    env={**env, "MENUTRACKER_SCRIPT": script_name},
                     timeout=timeout_seconds,
                 )
                 returncode, stdout, stderr = process.returncode, process.stdout, process.stderr
