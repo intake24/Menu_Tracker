@@ -15,6 +15,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxfixes3 \
     libxrandr2 \
     libxkbcommon0 \
+    tesseract-ocr \
+    imagemagick \
     && rm -rf /var/lib/apt/lists/*
 
 # Chrome refuses to run as root without --no-sandbox; run as a normal
