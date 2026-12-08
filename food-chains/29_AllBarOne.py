@@ -1,9 +1,11 @@
 import json
 import logging
+from urllib.parse import urljoin
 from datetime import date
 from time import sleep
 
 import pandas as pd
+from bs4 import BeautifulSoup
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
@@ -17,7 +19,8 @@ file_json = path_out + '/allbarone_nutrition.json'
 file_csv = path_out + '/allbarone_nutrition.csv'
 REST_NAME = "All Bar One"
 
-START_URL = 'https://www.allbarone.co.uk/foodmenu'
+START_URL = 'https://www.allbarone.co.uk/food-and-drink'
+NON_FOOD_MENUS = ('/drink',)
 
 logger = logging.getLogger(__name__)
 
@@ -315,6 +318,18 @@ def _extract_food_name_from_card(card, driver) -> str:
         except Exception:
             continue
 
+def parse_menu_links(html, base_url=START_URL):
+    """Return [(menu name, url)] for the food menus listed on the Menus page (drinks excluded)."""
+    soup = BeautifulSoup(html, 'html.parser')
+    menus = []
+    for a in soup.select('a.MenuListingItem__link'):
+        href, title = a.get('href') or '', a.select_one('h4')
+        url = urljoin(base_url, href)
+        if title and href and href not in NON_FOOD_MENUS and url not in [u for _, u in menus]:
+            menus.append((clean_text(title.get_text()), url))
+    return menus
+
+
 def crawl_nutrition():
     menu_driver = setup_driver()
     set_driver_timeouts(menu_driver)
@@ -324,14 +339,14 @@ def crawl_nutrition():
     try:
         menu_driver.get(START_URL)
         logger.info('Page URL: %s', menu_driver.current_url)
-        logger.info('Waiting for menu items to load…')
-        WebDriverWait(menu_driver, 5).until(
-            EC.presence_of_all_elements_located((By.XPATH, "//div[contains(@class,'MenuItem__wrapper')]") )
+        WebDriverWait(menu_driver, 15).until(
+            lambda d: len(d.find_elements(By.CSS_SELECTOR, 'a.MenuListingItem__link')) > 1
         )
-        logger.info('Menu items loaded.')
-        food_menus_urls = [menu_driver.current_url]
+        sleep(2)  # the menu cards lazy-load; let the rest of the list arrive
+        food_menus = parse_menu_links(menu_driver.page_source)
+        logger.info('Food menus found: %s', [n for n, _ in food_menus])
 
-        for idx, menu_url in enumerate(food_menus_urls):
+        for idx, (menu_name, menu_url) in enumerate(food_menus):
             # Skip all except the 5th menu for testing
             # if idx not in [3,4]:
             #     continue
@@ -366,7 +381,7 @@ def crawl_nutrition():
                         record = {
                             'collection_date': date.today().strftime('%b-%d-%Y'),
                             'rest_name': REST_NAME,
-                            'menu_section': menu_url.rstrip('/').split('/')[-1] if '/' in menu_url else 'Unknown',
+                            'menu_section': menu_name,
                             'item_name': food_name or '',
                             'allergens': nut_info.get('allergens'),
                             'kj': nut_info.get('kj'),
@@ -394,7 +409,7 @@ def crawl_nutrition():
             json.dump(results, f, indent=2)
         logger.info("Scraped %d items. Data saved to %s", len(results), file_json)
         if results:
-            pd.DataFrame(results).to_csv(file_csv, index=False)
+            pd.DataFrame(results).drop_duplicates().to_csv(file_csv, index=False)
             logger.info("Data also saved to CSV: %s", file_csv)
     except TimeoutException:
         raise RuntimeError('Timed out waiting for menu items.')
