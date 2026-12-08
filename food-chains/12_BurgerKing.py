@@ -19,6 +19,14 @@ STATIC_PAGE_ID = 'a180e7eb-948b-44d0-adca-187b413b14f1'
 WEBSITE_MENU_ID = '9670fe1e-0342-41b7-9f92-a8fb1907120f'
 
 
+# A combo's default meal = its main item + the default option of each slot (side, drink), per the site's meal panel.
+_SLOTS_GROQ = (
+    'select(_type == "combo" => options[]->{ "name": name.en,'
+    ' "defaults": options[defaultAmount > 0]{ defaultAmount,'
+    ' "item": option->{ "name": name.en, nutrition, nutritionWithModifiers } } })'
+)
+
+
 def _fetch_website_menu_via_groq():
     """Fetch menu as shown on https://www.burgerking.co.uk/menu (same structure: sections -> pickers -> items)."""
     query = (
@@ -31,6 +39,7 @@ def _fetch_website_menu_via_groq():
         '    _id, _type, "name": name.en,'
         '    "nutrition": coalesce(nutritionWithModifiers, nutrition),'
         '    "allergens": allergens,'
+        '"slots": ' + _SLOTS_GROQ + ',' 
         '    "mainItem": mainItem->{ "name": name.en, nutrition, nutritionWithModifiers, allergens }'
         '   }'
         '  }'
@@ -68,6 +77,7 @@ def _fetch_menu_via_groq():
         '     _id, _type, "name": name.en,'
         '     "nutrition": coalesce(nutritionWithModifiers, nutrition),'
         '     "allergens": allergens,'
+        '"slots": ' + _SLOTS_GROQ + ',' 
         '     "mainItem": mainItem->{ "name": name.en, nutrition, nutritionWithModifiers, allergens }'
         '    }'
         '   }'
@@ -101,6 +111,7 @@ def _fetch_supplemental_pickers():
         '  _id, _type, "name": name.en,'
         '  "nutrition": coalesce(nutritionWithModifiers, nutrition),'
         '  "allergens": allergens,'
+        '"slots": ' + _SLOTS_GROQ + ',' 
         '  "mainItem": mainItem->{ "name": name.en, nutrition, nutritionWithModifiers, allergens }'
         ' }'
         '}'
@@ -160,6 +171,21 @@ def _nutrition_has_values(nut):
     )
 
 
+def _add_meal_parts(nutrition, item):
+    """Meal total = main item nutrition + each slot's default item (x amount). Parts without data add nothing."""
+    total = dict(nutrition)
+    for slot in item.get('slots') or []:
+        for opt in (slot or {}).get('defaults') or []:
+            part = (opt.get('item') or {})
+            part = part.get('nutrition') if _nutrition_has_values(part.get('nutrition')) else part.get('nutritionWithModifiers')
+            if not _nutrition_has_values(part):
+                continue
+            for k, v in part.items():
+                if k != '_type' and isinstance(v, (int, float)):
+                    total[k] = round(total.get(k, 0) + v * (opt.get('defaultAmount') or 1), 2)
+    return total
+
+
 def _item_to_tuple(item):
     """Extract (name, nutrition_dict or None, allergens_list) from an item or combo."""
     name = item.get('name') or item.get('_id') or 'Unknown'
@@ -171,12 +197,17 @@ def _item_to_tuple(item):
         if _nutrition_has_values(candidate):
             nutrition = candidate
             break
+    own = nutrition is not None
     if nutrition is None and item.get('mainItem'):
         main = item['mainItem']
         for candidate in (main.get('nutrition'), main.get('nutritionWithModifiers')):
             if _nutrition_has_values(candidate):
                 nutrition = candidate
                 break
+    if item.get('slots') and not own:
+        # combo with no nutrition of its own: meal total = main item (if any) + default side/drink
+        total = _add_meal_parts(nutrition or {}, item)
+        nutrition = total if _nutrition_has_values(total) else None
     allergens = item.get('allergens')
     if allergens is None and item.get('mainItem'):
         allergens = item['mainItem'].get('allergens')
