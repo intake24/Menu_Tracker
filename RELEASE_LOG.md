@@ -5,7 +5,18 @@ Add an entry here whenever a scraper, the manifest or a shared helper changes.
 
 ## 2026-12-07
 
+Jira MENUTRACKR-90 to 97 (each claim verified against the live site first).
+
+- 12_BurgerKing (90): meal rows are now burger + default side + default drink (the combo record carries no nutrition of its own; it used to fall back to the burger).
+- 14_CaffeNero (91): reads the live front end (/uk/menu product pages) instead of the stale S3 JSON; S3 kept only as a fallback.
+- 29_AllBarOne (92): scrapes every food menu listed on /food-and-drink (Main, Lunch, Brunch, Sunday roast, ...); `menu_section` is now the menu name.
+- 51_FarmhouseInns (93): downloads the "Nutritional Information" PDF instead of the allergen matrix.
+- 57_GreeneKing (94): adds `greeneking_web_kcal.csv` scraped from the web menu (the PDF is allergens for drinks only); the manifest now requires it.
+- 63_Pieminister (95): new scraper for the per-product "Nutrition" text on www.pieminister.co.uk; back in the manifest.
+- 78_BirdsBakery (96): new `basis` column (the table header); "Per 100g" rows fill `*_100`, every other basis fills `*_serving`.
+- 88_ChickenCottage (97): OCRs the our-food images into `chickencottage_items.csv` (kcal per item, `confidence` column); needs tesseract and ImageMagick, now installed in the Dockerfile; the manifest requires the CSV.
 - Shared: every wave now writes `scraped_urls.csv` (chain id, name, URL, returned type, wave) into the collection folder, built from the URLs the scrapers actually fetched (`url_log.py`, hooked into `helpers.py` and `run_parallel.py`). It is zipped with the collection. Chain name comes from the script filename; per-item URLs collapse to `{id}`/`{slug}` templates.
+- Shared: `Master_Compile` no longer lets a failed `scraped_urls.csv` write stop the archive upload.
 
 ## 2026-11-16
 

@@ -122,7 +122,10 @@ def main(argv=None):
         github_repository=args.github_repository,
         timeout_seconds=args.timeout or None,
     )
-    print(f"URL list: {write_csv(collection)}")
+    try:  # the URL list is a by-product; never let it block the archive upload
+        write_csv(collection)
+    except OSError as error:
+        print(f"URL list not written: {error}")
     failed = [result for result in results.values() if not result["ok"]]
     for result in failed:
         if result.get("evidence_bundle"):

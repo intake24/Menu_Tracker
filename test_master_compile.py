@@ -5,6 +5,11 @@ import Master_Compile
 
 
 class MasterCompileTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch("Master_Compile.write_csv")  # these tests mock the collection folder
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_defaults_to_serial_execution(self):
         self.assertEqual(1, Master_Compile.parse_args(["Aug_collection_2026"]).workers)
 

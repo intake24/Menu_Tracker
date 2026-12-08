@@ -304,7 +304,7 @@
     {
       "script": "51_FarmhouseInns.py",
       "outputs": [
-        "51_FarmhouseInns_*/*.pdf"
+        "51_FarmhouseInns_*/farmhouse_nutritional_information.pdf"
       ]
     },
     {
@@ -333,7 +333,8 @@
     {
       "script": "57_GreeneKing.py",
       "outputs": [
-        "57_GreeneKing_*/*.pdf"
+        "57_GreeneKing_*/*.pdf",
+        "57_GreeneKing_*/greeneking_web_kcal.csv"
       ]
     },
     {
@@ -355,6 +356,13 @@
       "outputs": [
         "61_MorrisonsCafe_*/morrisons_cafe_items.json",
         "61_MorrisonsCafe_*/morrisons_cafe_items.csv"
+      ]
+    },
+    {
+      "script": "63_Pieminister.py",
+      "outputs": [
+        "63_Pieminister_*/pieminister_items.json",
+        "63_Pieminister_*/pieminister_items.csv"
       ]
     },
     {
@@ -533,7 +541,8 @@
     {
       "script": "88_ChickenCottage.py",
       "outputs": [
-        "88_ChickenCottage_*/allergen_chart_ocr.json"
+        "88_ChickenCottage_*/allergen_chart_ocr.json",
+        "88_ChickenCottage_*/chickencottage_items.csv"
       ]
     }
   ]
