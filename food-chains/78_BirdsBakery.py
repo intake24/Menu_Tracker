@@ -1,4 +1,5 @@
 import os
+import re
 import json
 from datetime import date
 from typing import Dict, List, Optional
@@ -108,11 +109,18 @@ def parse_item(url: str) -> Optional[Dict]:
         'allergen': clean_text(allergen) if allergen else None,
     }
 
-    # Nutrition table: td[1]=key, td[2]=value per 100; strip unit characters like space, mg, kcal, J
+    # Nutrition table: td[1]=key, td[2]=value; the column header says the basis
+    # ('Per 100g' on most pages, 'Per Product' on lollies etc.). Per 100g values go to
+    # *_100 columns; every other basis (Per Product, Per roll, Per Slice (75g)...) goes to
+    # *_serving, with the exact header kept in `basis`, so the two never mix.
     if sec is None:
         rows = tree.xpath('//table/tbody/tr')
+        basis = tree.xpath('normalize-space(//table/thead/tr/th[2])')
     else:
         rows = sec.xpath('.//table/tbody/tr')
+        basis = sec.xpath('normalize-space(.//table/thead/tr/th[2])')
+    item['basis'] = basis or None
+    suffix = '100' if re.fullmatch(r'per\s*100\s*g', basis, re.I) else 'serving'
     for r in rows:
         key = (r.xpath('./td[1]/text()') or [''])[0].strip()
         val = (r.xpath('./td[2]/text()') or [''])[0].strip()
@@ -120,7 +128,7 @@ def parse_item(url: str) -> Optional[Dict]:
             continue
         # replicate original strip of ' mgkcalJ'
         val_stripped = val.strip(' mgkcalJ') if val else val
-        item[f'{key}_100'] = val_stripped
+        item[f'{key}_{suffix}'] = val_stripped
 
     return item
 
