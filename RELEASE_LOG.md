@@ -9,6 +9,7 @@ Fixes for the 2026-12-08 wave failures (76 of 79 passed).
 
 - 88_ChickenCottage: allergen-chart OCR timeout 30 s -> 180 s (tesseract needs about 40 s on dm-build; the new per-image OCR limit is 180 s too).
 - 70_Cornish: if `requests` is rate-limited (429) on /products/, the allergen PDF is fetched with a browser instead.
+- 12_BurgerKing (90, reopened): `energyKJ` was the API's stale burger value (3196 for Big King Double Royale, whose 1232 kcal is 5154.7 kJ) and was never summed for meals. It is now derived from calories x 4.184 when the API value is off by more than 2%.
 - 9_Subway: the site no longer publishes a nutrition PDF (only the two December 2026 allergen PDFs). Manifest now requires the allergen PDF only. Per-item nutrition is not collected for Subway until a new source is found.
 
 ## 2026-12-07

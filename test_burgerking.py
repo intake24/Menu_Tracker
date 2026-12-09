@@ -57,3 +57,18 @@ class MealTotalTests(unittest.TestCase):
         self.assertEqual(nut["calories"], 1232)
         _, nut, _ = bk._item_to_tuple(combo(nutrition=BURGER))
         self.assertEqual(nut["calories"], 1232)
+
+
+class EnergyKjTests(unittest.TestCase):
+    def test_stale_api_kj_is_derived_from_calories(self):
+        n = {"calories": 1232, "energyKJ": 3196}
+        bk._fix_energy_kj(n)
+        self.assertEqual(n["energyKJ"], 5154.7)
+
+    def test_consistent_or_missing_kj(self):
+        ok = {"calories": 100, "energyKJ": 418}
+        bk._fix_energy_kj(ok)
+        self.assertEqual(ok["energyKJ"], 418)
+        none = {"calories": 100}
+        bk._fix_energy_kj(none)
+        self.assertEqual(none["energyKJ"], 418.4)

@@ -186,6 +186,17 @@ def _add_meal_parts(nutrition, item):
     return total
 
 
+def _fix_energy_kj(nutrition):
+    """The API's energyKJ is often stale (not the burger's kcal) and never summed for meals; derive it from calories (1 kcal = 4.184 kJ) when it disagrees by >2%."""
+    kcal = nutrition.get('calories')
+    if not isinstance(kcal, (int, float)) or kcal <= 0:
+        return
+    derived = round(kcal * 4.184, 1)
+    kj = nutrition.get('energyKJ')
+    if not isinstance(kj, (int, float)) or abs(kj - derived) > 0.02 * derived:
+        nutrition['energyKJ'] = derived
+
+
 def _item_to_tuple(item):
     """Extract (name, nutrition_dict or None, allergens_list) from an item or combo."""
     name = item.get('name') or item.get('_id') or 'Unknown'
@@ -215,6 +226,7 @@ def _item_to_tuple(item):
         return name, None, []
     nutrition_data = {k: v for k, v in nutrition.items()
                      if v is not None and not isinstance(v, str) and k != '_type'}
+    _fix_energy_kj(nutrition_data)
     allergen_list = []
     if isinstance(allergens, dict):
         allergen_list = [k for k, v in allergens.items()
