@@ -2,11 +2,13 @@ import json
 import urllib.parse
 import requests
 from datetime import date
+import re
+import time
 import pandas as pd
 
 
 from define_collection_wave import folder
-from helpers import create_folder, clean_text
+from helpers import create_folder, clean_text, setup_driver
 
 file_burgerking_csv = create_folder('12_BurgerKing', folder)
 file_burgerking_json = file_burgerking_csv + '/burgerking_nutrition.json'
@@ -174,27 +176,20 @@ def _nutrition_has_values(nut):
 def _add_meal_parts(nutrition, item):
     """Meal total = main item nutrition + each slot's default item (x amount). Parts without data add nothing."""
     total = dict(nutrition)
+    kj_complete = 'energyKJ' in total
     for slot in item.get('slots') or []:
         for opt in (slot or {}).get('defaults') or []:
             part = (opt.get('item') or {})
             part = part.get('nutrition') if _nutrition_has_values(part.get('nutrition')) else part.get('nutritionWithModifiers')
             if not _nutrition_has_values(part):
                 continue
+            kj_complete = kj_complete and 'energyKJ' in part
             for k, v in part.items():
                 if k != '_type' and isinstance(v, (int, float)):
                     total[k] = round(total.get(k, 0) + v * (opt.get('defaultAmount') or 1), 2)
+    if not kj_complete:
+        total.pop('energyKJ', None)  # the API gives kJ for the burger only; a partial sum would be wrong
     return total
-
-
-def _fix_energy_kj(nutrition):
-    """The API's energyKJ is often stale (not the burger's kcal) and never summed for meals; derive it from calories (1 kcal = 4.184 kJ) when it disagrees by >2%."""
-    kcal = nutrition.get('calories')
-    if not isinstance(kcal, (int, float)) or kcal <= 0:
-        return
-    derived = round(kcal * 4.184, 1)
-    kj = nutrition.get('energyKJ')
-    if not isinstance(kj, (int, float)) or abs(kj - derived) > 0.02 * derived:
-        nutrition['energyKJ'] = derived
 
 
 def _item_to_tuple(item):
@@ -226,12 +221,133 @@ def _item_to_tuple(item):
         return name, None, []
     nutrition_data = {k: v for k, v in nutrition.items()
                      if v is not None and not isinstance(v, str) and k != '_type'}
-    _fix_energy_kj(nutrition_data)
     allergen_list = []
     if isinstance(allergens, dict):
         allergen_list = [k for k, v in allergens.items()
                         if v and not isinstance(v, str) and (v > 0 if isinstance(v, (int, float)) else True)]
     return name, nutrition_data, allergen_list
+
+
+# ---- Source 2: the rendered website (https://www.burgerking.co.uk/menu/<type>-<id>) ----
+# The site shows one table per component of the default item (burger, side, drink), not a meal total.
+# Its kJ is kcal x 4.184 computed in the browser; it ignores the API's energyKJ field.
+SITE_FIELDS = {
+    'Carbohydrates': 'carbohydrates', 'Of Which Sugars': 'sugar', 'Fat': 'fat',
+    'Of Which Saturates': 'saturatedFat', 'Proteins': 'proteins', 'Salt': 'salt',
+}
+COMPARE_FIELDS = ['calories', 'energyKJ', 'carbohydrates', 'sugar', 'fat', 'saturatedFat', 'proteins', 'salt']
+
+
+def _num(text):
+    m = re.search(r'-?[\d,]*\.?\d+', text or '')
+    return float(m.group(0).replace(',', '')) if m else None
+
+
+def parse_website_nutrition(text):
+    """Parse the rendered nutrition modal text into one dict per component table."""
+    lines = text.split('\n')
+    out = []
+    for i, line in enumerate(lines):
+        if not (line.startswith('Nutrient\t') and '\tEnergy\t' not in line and 'Energy\t' in line):
+            continue
+        j = i - 1
+        while j >= 0 and (not lines[j].strip() or lines[j].startswith(('Allergen Information', 'Contains', 'May contain'))):
+            j -= 1
+        row = {'product_name': clean_text(lines[j].strip()) if j >= 0 else ''}
+        energy = line.split('Energy\t', 1)[1].split('\t')[0]
+        kcal, kj = re.search(r'([\d,.]+)\s*kcal', energy), re.search(r'([\d,.]+)\s*kJ', energy)
+        row['calories'] = _num(kcal.group(1)) if kcal else None
+        row['energyKJ'] = _num(kj.group(1)) if kj else None
+        for k in range(i + 1, len(lines)):
+            label, _, rest = lines[k].partition('\t')
+            if label not in SITE_FIELDS:
+                break
+            row[SITE_FIELDS[label]] = _num(rest.split('\t')[0])
+        out.append(row)
+    return out
+
+
+def _website_urls():
+    """Every picker/item page linked from the website menu."""
+    q = '*[_id == "%s"][0]{"s": options[]->{"n": name.en, "p": options[]->{_id, _type}}}' % WEBSITE_MENU_ID
+    resp = requests.get('{}?query={}'.format(SANITY_GROQ_BASE, urllib.parse.quote(q)),
+                        headers={'origin': 'https://www.burgerking.co.uk'}, timeout=60)
+    resp.raise_for_status()
+    seen, urls = set(), []
+    for sec in (resp.json().get('result') or {}).get('s') or []:
+        for o in sec.get('p') or []:
+            if o and o.get('_id') not in seen:
+                seen.add(o['_id'])
+                urls.append('https://www.burgerking.co.uk/menu/{}-{}'.format(o['_type'], o['_id']))
+    return urls
+
+
+def crawl_website_nutrition(urls=None):
+    """Render each menu page, open the nutrition modal, return component rows with data_source='website'."""
+    rows = []
+    driver = setup_driver()
+    try:
+        for url in urls or _website_urls():
+            try:
+                driver.get(url)
+                clicked = False
+                for _ in range(20):  # the SPA renders late; poll up to ~20 s for the button
+                    clicked = driver.execute_script(
+                        "for(const e of document.querySelectorAll('button,a,[role=button]'))"
+                        "{if((e.innerText||'').trim().startsWith('Nutritional Information')){e.click();return true}}return false")
+                    if clicked:
+                        break
+                    time.sleep(1)
+                if not clicked:
+                    print(f'website: no nutrition panel at {url}')
+                    continue
+                time.sleep(2)
+                for comp in parse_website_nutrition(driver.execute_script('return document.body.innerText')):
+                    comp.update(source_url=url, data_source='website')
+                    rows.append(comp)
+            except Exception as e:  # one bad page must not lose the rest
+                print(f'website: {url}: {e}')
+    finally:
+        driver.quit()
+    return rows
+
+
+def _differences(api_row, site_row):
+    diffs = []
+    for f in COMPARE_FIELDS:
+        a, w = api_row.get(f), site_row.get(f)
+        if isinstance(a, (int, float)) and isinstance(w, (int, float)):
+            if abs(a - w) > max(0.06, 0.001 * abs(w)):
+                diffs.append(f'{f}: content_api {a} vs website {w}')
+        elif (a is None) != (w is None):
+            diffs.append(f'{f}: content_api {a} vs website {w}')
+    return '; '.join(diffs)
+
+
+def merge_sources(api_rows, site_rows):
+    """One CSV, `data_source` says which source each row came from; `source_differences` lists disagreements."""
+    site_by_name = {}
+    for r in site_rows:
+        site_by_name.setdefault(r['product_name'], r)
+    api_names = {r['product_name'] for r in api_rows}
+    out = []
+    for r in api_rows:
+        r = dict(r, data_source='content_api')
+        w = site_by_name.get(r['product_name'])
+        if w:
+            r['source_differences'] = _differences(r, w) or 'none'
+            r['source_url'] = w['source_url']
+        else:
+            r['source_differences'] = 'no website counterpart (meal totals are summed by the scraper; the site lists components only)' \
+                if ' Meal ' in f" {r['product_name']} " else 'no website counterpart'
+        out.append(r)
+    for n, w in site_by_name.items():
+        w = dict(w, rest_name='Burger King', collection_date=date.today().strftime('%b-%d-%Y'),
+                 category_name='website component')
+        a = next((x for x in api_rows if x['product_name'] == n), None)
+        w['source_differences'] = _differences(a, w) or 'none' if a else 'not in content_api'
+        out.append(w)
+    return out
 
 
 def crawl_burgerking_nutrition():
@@ -331,6 +447,19 @@ def crawl_burgerking_nutrition():
         with open(file_burgerking_json, 'w') as f:
             json.dump(results, f, indent=2)
         print(f"Scraped {total_items} items from {len(menu_options)} categories. Data saved to {file_burgerking_json}.")
+
+        try:
+            site_rows = crawl_website_nutrition()
+            print(f"Website: {len(site_rows)} component tables read")
+        except Exception as e:  # the API rows are still valid without the website comparison
+            site_rows = []
+            print(f"Website crawl failed: {e}")
+        if site_rows:
+            results = merge_sources(results, site_rows)
+        else:
+            results = [dict(r, data_source='content_api', source_differences='website not checked') for r in results]
+        with open(file_burgerking_json, 'w') as f:
+            json.dump(results, f, indent=2)
 
         if results:
             df = pd.DataFrame(results)

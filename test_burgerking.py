@@ -59,16 +59,36 @@ class MealTotalTests(unittest.TestCase):
         self.assertEqual(nut["calories"], 1232)
 
 
-class EnergyKjTests(unittest.TestCase):
-    def test_stale_api_kj_is_derived_from_calories(self):
-        n = {"calories": 1232, "energyKJ": 3196}
-        bk._fix_energy_kj(n)
-        self.assertEqual(n["energyKJ"], 5154.7)
+SITE_TEXT = (
+    "Big King Double Royale\nAllergen Information\n\nContains: Milk\n\n\n"
+    "Nutrient\tPer serving\tPer 100g or 100mlEnergy\t1,232 kcal / 5,154.7 kJ\t0 kJ / 0 kcal\n"
+    "Carbohydrates\t75.9 g\t0g\nOf Which Sugars\t17.2 g\t0g\nFat\t43 g\t0g\n"
+    "Of Which Saturates\t8.4 g\t0g\nProteins\t40 g\t0g\nSalt\t6.4 g\t0g\n"
+    "Large Coca-Cola Zero\nNutrient\tPer serving\tPer 100g or 100mlEnergy\t3 kcal / 12.6 kJ\t0 kJ / 0 kcal\n"
+    "Carbohydrates\t0g\t0g\n"
+)
 
-    def test_consistent_or_missing_kj(self):
-        ok = {"calories": 100, "energyKJ": 418}
-        bk._fix_energy_kj(ok)
-        self.assertEqual(ok["energyKJ"], 418)
-        none = {"calories": 100}
-        bk._fix_energy_kj(none)
-        self.assertEqual(none["energyKJ"], 418.4)
+
+class WebsiteSourceTests(unittest.TestCase):
+    def test_parse_website_tables(self):
+        rows = bk.parse_website_nutrition(SITE_TEXT)
+        self.assertEqual([r["product_name"] for r in rows], ["Big King Double Royale", "Large Coca-Cola Zero"])
+        self.assertEqual((rows[0]["calories"], rows[0]["energyKJ"], rows[0]["proteins"]), (1232, 5154.7, 40))
+        self.assertEqual(rows[1]["energyKJ"], 12.6)
+
+    def test_merge_marks_source_and_kj_difference(self):
+        api = [{"product_name": "Big King Double Royale", "calories": 1232, "energyKJ": 3196, "carbohydrates": 75.9,
+                "sugar": 17.2, "fat": 43, "saturatedFat": 8.4, "proteins": 40, "salt": 6.4},
+               {"product_name": "Big King Double Royale Meal Large", "calories": 1572}]
+        site = [dict(r, source_url="u", data_source="website") for r in bk.parse_website_nutrition(SITE_TEXT)]
+        out = bk.merge_sources(api, site)
+        by = {(r["data_source"], r["product_name"]): r for r in out}
+        self.assertEqual(by[("content_api", "Big King Double Royale")]["source_differences"],
+                         "energyKJ: content_api 3196 vs website 5154.7")
+        self.assertIn("meal totals", by[("content_api", "Big King Double Royale Meal Large")]["source_differences"])
+        self.assertEqual(by[("website", "Large Coca-Cola Zero")]["source_differences"], "not in content_api")
+
+    def test_meal_kj_dropped_when_parts_lack_it(self):
+        item = {"slots": [{"defaults": [{"defaultAmount": 1, "item": {"nutrition": {"calories": 337}}}]}]}
+        total = bk._add_meal_parts({"calories": 1232, "energyKJ": 3196}, item)
+        self.assertEqual(total, {"calories": 1569})
