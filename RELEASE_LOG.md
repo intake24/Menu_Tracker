@@ -3,6 +3,14 @@
 Newest first. One section per day; one line per food chain touched.
 Add an entry here whenever a scraper, the manifest or a shared helper changes.
 
+## 2026-12-09
+
+Fixes for the 2026-12-08 wave failures (76 of 79 passed).
+
+- 88_ChickenCottage: allergen-chart OCR timeout 30 s -> 180 s (tesseract needs about 40 s on dm-build; the new per-image OCR limit is 180 s too).
+- 70_Cornish: if `requests` is rate-limited (429) on /products/, the allergen PDF is fetched with a browser instead.
+- 9_Subway: the site no longer publishes a nutrition PDF (only the two December 2026 allergen PDFs). Manifest now requires the allergen PDF only. Per-item nutrition is not collected for Subway until a new source is found.
+
 ## 2026-12-07
 
 Jira MENUTRACKR-90 to 97 (each claim verified against the live site first).

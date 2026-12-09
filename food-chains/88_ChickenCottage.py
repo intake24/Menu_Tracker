@@ -63,7 +63,7 @@ def ocr_image(image_bytes):
         ["tesseract", "stdin", "stdout", "--psm", "11"],
         input=image_bytes,
         capture_output=True,
-        timeout=30,
+        timeout=180,
     )
     return result.stdout.decode(errors="replace").strip() if result.returncode == 0 else ""
 
@@ -77,7 +77,7 @@ def discover_menu_image_urls(html):
 
 
 def _run(cmd, data):
-    result = subprocess.run(cmd, input=data, capture_output=True, timeout=60)
+    result = subprocess.run(cmd, input=data, capture_output=True, timeout=180)
     return result.stdout if result.returncode == 0 else b""
 
 

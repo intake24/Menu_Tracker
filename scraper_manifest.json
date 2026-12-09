@@ -56,7 +56,6 @@
     {
       "script": "9_Subway.py",
       "outputs": [
-        "9_Subway_*/*NutritionalInformation*.pdf",
         "9_Subway_*/*[Aa]llergen*[Ii]nformation*.pdf"
       ]
     },
